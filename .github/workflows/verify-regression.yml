@@ -1,0 +1,44 @@
+name: Verify regression
+on:
+  push:
+    branches: [verify/crlf-command-lines]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          ref: 39f81a758affd583a406dae3df0fb6ae33f3197e
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version: stable
+          cache: false
+      - name: Check revision and formatting
+        run: |
+          go version
+          git log -1 --format='%H %an <%ae> %cn <%ce>'
+          test "$(git rev-parse HEAD)" = "39f81a758affd583a406dae3df0fb6ae33f3197e"
+          test "$(git rev-parse HEAD^)" = "fbd26f6c6f4585e08cca19903bc5686320f47687"
+          test -z "$(gofmt -l byteutil/byteutil.go strutil/split.go sysutil/cmdr/cmdr.go byteutil/byteutil_test.go strutil/split_test.go sysutil/cmdr/cmd_test.go)"
+      - name: Reproduce on the original code with the new test
+        run: |
+          git restore --source=HEAD^ -- byteutil/byteutil.go strutil/split.go sysutil/cmdr/cmdr.go
+          if go test -count=1 -v -run '^TestFirstLine$' ./byteutil ./strutil ./sysutil/cmdr > "$RUNNER_TEMP/before.log" 2>&1; then
+            cat "$RUNNER_TEMP/before.log"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/before.log"
+          grep -F -- '--- FAIL: TestFirstLine' "$RUNNER_TEMP/before.log"
+          git restore -- byteutil/byteutil.go strutil/split.go sysutil/cmdr/cmdr.go
+          git diff --exit-code
+      - name: Verify the fix
+        run: |
+          go test -count=1 -v -run '^TestFirstLine$' ./byteutil ./strutil ./sysutil/cmdr
+          go vet ./byteutil ./strutil ./sysutil/cmdr
+      - name: Run the suite with the race detector
+        run: go test -race -count=1 ./...
