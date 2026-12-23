@@ -1,0 +1,50 @@
+name: Verify regression
+on:
+  push:
+    branches: [verify/day-end-clock-changes]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          ref: 71cd60b616d1d1b3d468b60d149ac80e0e00412f
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version: stable
+          cache: false
+      - name: Check revision and formatting
+        run: |
+          go version
+          git log -1 --format='%H %an <%ae> %cn <%ce>'
+          test "$(git rev-parse HEAD)" = "71cd60b616d1d1b3d468b60d149ac80e0e00412f"
+          test "$(git rev-parse HEAD^)" = "fbd26f6c6f4585e08cca19903bc5686320f47687"
+          test -z "$(gofmt -l timex/gotime.go timex/timex.go timex/gotime_test.go)"
+      - name: Reproduce on the original code with the new test
+        run: |
+          git restore --source=HEAD^ -- timex/gotime.go timex/timex.go
+          if go test -count=1 -v -run '^TestDayEndAcrossDST$' ./timex > "$RUNNER_TEMP/before.log" 2>&1; then
+            cat "$RUNNER_TEMP/before.log"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/before.log"
+          grep -F -- '--- FAIL: TestDayEndAcrossDST' "$RUNNER_TEMP/before.log"
+          git restore -- timex/gotime.go timex/timex.go
+          git diff --exit-code
+      - name: Verify the fix
+        run: |
+          go test -count=1 -v -run '^TestDayEndAcrossDST$' ./timex
+          go vet ./timex
+      - name: Check the package and project formatting
+        run: |
+          go test -race -count=1 ./timex
+          go fmt ./...
+          git diff --exit-code -- timex/gotime.go timex/gotime_test.go timex/timex.go
+          git restore -- .
+      - name: Run the suite with the race detector
+        run: go test -race -count=1 ./...
