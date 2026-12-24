@@ -1,0 +1,45 @@
+name: Verify regression
+on:
+  push:
+    branches: [verify/elapsed-seconds]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          ref: aedb3c4b7cafe091318f4c022f687a2c08dba729
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version: stable
+          cache: false
+      - name: Check revision and formatting
+        run: |
+          go version
+          git log -1 --format='%H %an <%ae> %cn <%ce>'
+          test "$(git rev-parse HEAD)" = "aedb3c4b7cafe091318f4c022f687a2c08dba729"
+          test "$(git rev-parse HEAD^)" = "21b554c7e401582d892ce96ded622a2e78032608"
+          test -z "$(gofmt -l timex/conv.go timex/conv_test.go)"
+      - name: Reproduce on the original code with the new test
+        run: |
+          git restore --source=HEAD^ -- timex/conv.go
+          if go test -count=1 -v -run '^TestHowLongAgo$' ./timex > "$RUNNER_TEMP/before.log" 2>&1; then
+            cat "$RUNNER_TEMP/before.log"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/before.log"
+          grep -F -- '--- FAIL: TestHowLongAgo' "$RUNNER_TEMP/before.log"
+          git restore -- timex/conv.go
+          git diff --exit-code
+      - name: Verify the fix
+        run: |
+          go test -count=1 -v -run '^TestHowLongAgo$' ./timex
+          go vet ./timex
+          GOARCH=386 go test -run '^TestHowLongAgo$' ./timex
+      - name: Run the suite with the race detector
+        run: go test -race -count=1 ./...
