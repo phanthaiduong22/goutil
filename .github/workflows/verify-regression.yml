@@ -1,0 +1,44 @@
+name: Verify regression
+on:
+  push:
+    branches: [verify/range-operand]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          ref: b5b7242a8f5a71f06f32c0149ae6a1f96511f0f2
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version: stable
+          cache: false
+      - name: Check revision and formatting
+        run: |
+          go version
+          git log -1 --format='%H %an <%ae> %cn <%ce>'
+          test "$(git rev-parse HEAD)" = "b5b7242a8f5a71f06f32c0149ae6a1f96511f0f2"
+          test "$(git rev-parse HEAD^)" = "21b554c7e401582d892ce96ded622a2e78032608"
+          test -z "$(gofmt -l timex/conv.go timex/conv_test.go)"
+      - name: Reproduce on the original code with the new test
+        run: |
+          git restore --source=HEAD^ -- timex/conv.go
+          if go test -count=1 -v -run '^TestParseRange$' ./timex > "$RUNNER_TEMP/before.log" 2>&1; then
+            cat "$RUNNER_TEMP/before.log"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/before.log"
+          grep -F -- '--- FAIL: TestParseRange' "$RUNNER_TEMP/before.log"
+          git restore -- timex/conv.go
+          git diff --exit-code
+      - name: Verify the fix
+        run: |
+          go test -count=1 -v -run '^TestParseRange$' ./timex
+          go vet ./timex
+      - name: Run the suite with the race detector
+        run: go test -race -count=1 ./...
