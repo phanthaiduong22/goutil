@@ -1,0 +1,44 @@
+name: Verify regression
+on:
+  push:
+    branches: [verify/numeric-map-keys]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          ref: e621873e2f03dd710cf1a9b8d471c96c93292afe
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version: stable
+          cache: false
+      - name: Check revision and formatting
+        run: |
+          go version
+          git log -1 --format='%H %an <%ae> %cn <%ce>'
+          test "$(git rev-parse HEAD)" = "e621873e2f03dd710cf1a9b8d471c96c93292afe"
+          test "$(git rev-parse HEAD^)" = "21b554c7e401582d892ce96ded622a2e78032608"
+          test -z "$(gofmt -l maputil/get.go maputil/get_test.go)"
+      - name: Reproduce on the original code with the new test
+        run: |
+          git restore --source=HEAD^ -- maputil/get.go
+          if go test -count=1 -v -run '^TestKeysNonString$' ./maputil > "$RUNNER_TEMP/before.log" 2>&1; then
+            cat "$RUNNER_TEMP/before.log"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/before.log"
+          grep -F -- '--- FAIL: TestKeysNonString' "$RUNNER_TEMP/before.log"
+          git restore -- maputil/get.go
+          git diff --exit-code
+      - name: Verify the fix
+        run: |
+          go test -count=1 -v -run '^TestKeysNonString$' ./maputil
+          go vet ./maputil
+      - name: Run the suite with the race detector
+        run: go test -race -count=1 ./...
