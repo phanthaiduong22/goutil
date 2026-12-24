@@ -1,6 +1,7 @@
 package maputil
 
 import (
+	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
@@ -294,7 +295,11 @@ func Keys(mp any) (keys []string) {
 
 	keys = make([]string, 0, rftVal.Len())
 	for _, key := range rftVal.MapKeys() {
-		keys = append(keys, key.String())
+		if key.Kind() == reflect.String {
+			keys = append(keys, key.String())
+		} else {
+			keys = append(keys, fmt.Sprint(key.Interface()))
+		}
 	}
 	return
 }
