@@ -1,0 +1,30 @@
+name: Verify regression
+on:
+  push:
+    branches: [verify/zero-column-padding]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          ref: 0c48a8c86ebd2cc9cdc9bda8ca638af26794e1d0
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version: stable
+          cache: false
+      - run: |
+          test -z "$(gofmt -l strutil/zero_column_padding_test.go)"
+          git restore --source=HEAD^ -- strutil/padding.go
+          if go test -count=1 -run '^TestZeroColumnPadding$' ./strutil/ > "$RUNNER_TEMP/before" 2>&1; then exit 1; fi
+          cat "$RUNNER_TEMP/before"
+          grep -F -- '--- FAIL: TestZeroColumnPadding' "$RUNNER_TEMP/before"
+          git restore -- strutil/padding.go
+          go test -count=1 -run '^TestZeroColumnPadding$' ./strutil/
+          go vet ./strutil/
+          go test -race -count=1 ./...
